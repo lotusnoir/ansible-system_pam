@@ -12,8 +12,13 @@
   register: _pam_system_auth_stat
   when: ansible_facts.os_family == "RedHat"
 
+# "authselect opt-out" only exists on EL10: before, the links are replaced by a copy of their file
 - name: Opt-out of authselect management
-  ansible.builtin.command: authselect opt-out
+  ansible.builtin.shell: |
+    authselect opt-out > /dev/null 2>&1 && exit 0
+    for file in /etc/pam.d/system-auth /etc/pam.d/password-auth; do
+      [ ! -L "$file" ] || cp --remove-destination "$(readlink -f "$file")" "$file" || exit 1
+    done
   when:
     - ansible_facts.os_family == "RedHat"
     - _pam_system_auth_stat.stat.islnk | default(false)
