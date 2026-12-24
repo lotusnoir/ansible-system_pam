@@ -15,6 +15,11 @@
         argv: [grep, -qE, '^auth .*pam_faildelay.so.*delay=2000000', "{{ '/etc/pam.d/common-auth' if ansible_facts.os_family == 'Debian' else '/etc/pam.d/system-auth' }}"]
       changed_when: false
 
+    - name: Check the authentication module is still in the auth stack
+      ansible.builtin.command:
+        argv: [grep, -qE, '^auth .*pam_unix.so', "{{ '/etc/pam.d/common-auth' if ansible_facts.os_family == 'Debian' else '/etc/pam.d/system-auth' }}"]
+      changed_when: false
+
     - name: Check authselect does not manage the file any more
       ansible.builtin.command: 'test ! -L /etc/pam.d/system-auth'
       changed_when: false

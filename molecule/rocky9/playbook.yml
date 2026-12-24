@@ -32,6 +32,10 @@
               args:
                 - delay=2000000
               position: top
+            - type: account
+              control: required
+              module: pam_unix.so
+              position: bottom
           password-auth:
             - type: auth
               control: optional
@@ -39,3 +43,7 @@
               args:
                 - delay=2000000
               position: top
+            - type: account
+              control: required
+              module: pam_unix.so
+              position: bottom

@@ -8,11 +8,12 @@
     label: "{{ item }}"
   tags: always
 
-- name: "Sanity check — stack must end on a terminal module"
+- name: "Sanity check — stack must contain a terminal module"
   ansible.builtin.assert:
     that:
-      - pam_final_entries[item][-1].module in ['pam_deny.so', 'pam_permit.so', 'pam_unix.so', 'pam_sss.so']
-    fail_msg: "Stack PAM '{{ item }}' suspecte : la dernière ligne n'est pas un module terminal connu ({{ pam_final_entries[item][-1].module }})."
+      # Not always the last one: pam_cap.so or pam_faildelay.so can follow it
+      - pam_final_entries[item] | map(attribute='module') | intersect(['pam_deny.so', 'pam_permit.so', 'pam_unix.so', 'pam_sss.so']) | length > 0
+    fail_msg: "Stack PAM '{{ item }}' suspecte : aucun module terminal connu (pam_unix.so, pam_sss.so, pam_deny.so, pam_permit.so)."
   loop: "{{ pam_services }}"
   loop_control:
     label: "{{ item }}"

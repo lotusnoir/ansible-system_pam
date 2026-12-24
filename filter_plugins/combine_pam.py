@@ -1,13 +1,23 @@
 # filter_plugins/combine_pam.py
 
+import re
+
 DISTINGUISHING_ARGS = {"preauth", "authfail", "authsucc"}
+
+
+def _stack(entry):
+    """Pile de l'entrée : '-session' (module facultatif) est dans la pile session."""
+    return entry['type'].lstrip('-')
 
 
 def _entry_signature(entry):
     """Signature utilisée pour détecter si une entrée hardening correspond déjà
-    à une entrée existante (même module + même argument distinctif)."""
+    à une entrée existante (même type + même module + même argument distinctif).
+
+    Le type est indispensable : sur RedHat, un même fichier contient les piles
+    auth, account, password et session, et pam_unix.so est dans chacune."""
     distinguishing = [a for a in entry.get('args', []) if a in DISTINGUISHING_ARGS]
-    return (entry['module'], tuple(distinguishing))
+    return (_stack(entry), entry['module'], tuple(distinguishing))
 
 
 def _build_raw(entry):
@@ -18,8 +28,8 @@ def _build_raw(entry):
     return raw
 
 
-def _find_jump_target(entries):
-    """La cible des sauts success=N est toujours le pam_permit.so final.
+def _find_jump_target(entries, stack):
+    """La cible des sauts success=N est toujours le pam_permit.so final de la pile.
 
     Remarque : une éventuelle ligne pam_faillock.so authsucc (control=sufficient)
     termine la pile par elle-même en cas de succès ; elle ne doit JAMAIS être
@@ -29,21 +39,21 @@ def _find_jump_target(entries):
     négatifs/clampés à 0, et cassant l'authentification SSSD/LDAP/IPA)."""
     return next(
         (i for i, e in enumerate(entries)
-         if e['module'] == 'pam_permit.so' and e['control'] == 'required'),
+         if _stack(e) == stack and e['module'] == 'pam_permit.so' and e['control'] == 'required'),
         None,
     )
 
 
 def _recompute_success_jumps(entries):
-    target_idx = _find_jump_target(entries)
-    if target_idx is None:
-        return entries
     for i, e in enumerate(entries):
-        if not e['control'].startswith('[success='):
+        # Seulement les sauts : [success=done ...] ou [success=ok ...] ne changent pas
+        if not re.match(r'\[success=\d+[ \]]', e['control']):
             continue
-        if i >= target_idx:
+        target_idx = _find_jump_target(entries, _stack(e))
+        if target_idx is None or i >= target_idx:
             continue
-        jump = max(target_idx - i - 1, 0)
+        # PAM ne compte que les modules de la même pile
+        jump = sum(1 for x in entries[i + 1:target_idx] if _stack(x) == _stack(e))
         rest = e['control'].split(' ', 1)[1] if ' ' in e['control'] else 'default=ignore]'
         new_control = f"[success={jump} {rest}"
         if new_control != e['control']:
@@ -59,15 +69,16 @@ def _insert_at_position(result, entry, position):
         result.append(entry)
     elif position.startswith('after:'):
         target = position.split(':', 1)[1]
+        same_stack = [i for i, e in enumerate(result) if _stack(e) == _stack(entry)]
         if ':' in target:
             target_module, target_arg = target.split(':', 1)
             idx = next(
-                (i for i, e in enumerate(result)
-                 if e['module'] == target_module and target_arg in e.get('args', [])),
+                (i for i in same_stack
+                 if result[i]['module'] == target_module and target_arg in result[i].get('args', [])),
                 len(result),
             )
         else:
-            idx = next((i for i, e in enumerate(result) if e['module'] == target), len(result))
+            idx = next((i for i in same_stack if result[i]['module'] == target), len(result))
         result.insert(idx + 1, entry)
     else:
         result.append(entry)

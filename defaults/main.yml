@@ -5,9 +5,11 @@ pam_overwrite_faillock: true
 pam_faillock_deny: 3
 pam_faillock_fail_interval: 900
 pam_faillock_unlock_time: 900
+# Lock root too
+pam_faillock_even_deny_root: true
 
 # pam_reuse_existing: true  -> fusionne l'existant avec pam_hardening (positions top/bottom/after:module)
-# pam_reuse_existing: false -> remplace entièrement le fichier par pam_base_* + pam_common_* (OS-defaults + overrides en fin de stack)
+# pam_reuse_existing: false -> remplace entièrement chaque fichier : par pam_<service> si défini (pam_common_auth, pam_system_auth...), sinon par la pile par défaut du rôle
 pam_reuse_existing: true
 
 pam_hardening:
@@ -70,7 +72,8 @@ pam_hardening:
   #      position: "after:pam_unix.so"
   #
 
-## Replace all content
+## Replace all content (pam_reuse_existing: false only). Give the complete stack.
+# RedHat: pam_system_auth and pam_password_auth
 pam_common_account: []
 pam_common_auth: []
 pam_common_password: []
@@ -78,7 +81,13 @@ pam_common_password: []
 ## Exemple
 # pam_common_auth:
 #   - "auth required pam_faillock.so preauth silent deny=5 unlock_time=900"
+#   - "auth [success=2 default=ignore] pam_unix.so nullok"
 #   - "auth [default=die] pam_faillock.so authfail deny=5 unlock_time=900"
+#   - "auth requisite pam_deny.so"
+#   - "auth required pam_permit.so"
 #
 # pam_common_password:
 #   - "password requisite pam_pwquality.so minlen=14 dcredit=-1 ucredit=-1 ocredit=-1"
+#   - "password [success=1 default=ignore] pam_unix.so obscure use_authtok sha512"
+#   - "password requisite pam_deny.so"
+#   - "password required pam_permit.so"
